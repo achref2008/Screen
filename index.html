@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <title>Touch Points — Fullscreen</title>
+  <style>
+    /* Reset + full-bleed layout */
+    html,body{height:100%;margin:0}
+    body{
+      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial;
+      background: linear-gradient(180deg,#0f172a,#001219);
+      color:#fff;
+      overflow:hidden; /* prevent scroll while interacting */
+      -webkit-user-select:none;user-select:none;
+      touch-action:none; /* better touch handling */
+    }
+
+    /* container covers the whole screen */
+    .stage{
+      position:relative;
+      width:100vw;
+      height:100vh;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+    }
+
+    /* hint shown before first interaction */
+    .hint{
+      position:absolute;
+      inset:0;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      background:linear-gradient(0deg, rgba(0,0,0,0.45), rgba(0,0,0,0.15));
+      z-index:40;
+      flex-direction:column;
+      gap:12px;
+      padding:24px;
+      text-align:center;
+    }
+
+    .hint button{
+      -webkit-appearance:none;border:0;padding:12px 18px;border-radius:10px;font-weight:600;
+      background:rgba(255,255,255,0.12);color:#fff;backdrop-filter:blur(6px);
+    }
+
+    /* point that appears where the user touches */
+    .point{
+      position:absolute;
+      width:28px;height:28px;border-radius:50%;
+      transform:translate(-50%,-50%) scale(0.2);
+      display:flex;align-items:center;justify-content:center;
+      pointer-events:none; /* don't block touches */
+      z-index:30;
+      animation:pop 540ms cubic-bezier(.22,1,.36,1);
+      box-shadow:0 6px 18px rgba(0,0,0,0.45);
+      background:radial-gradient(circle at 30% 30%, rgba(255,255,255,0.9), rgba(255,255,255,0.2));
+      border: 2px solid rgba(255,255,255,0.25);
+    }
+
+    /* visual ripple */
+    .point::after{
+      content:'';position:absolute;inset:0;border-radius:50%;transform:scale(1);opacity:0.6;animation:ripple 900ms forwards;
+      box-shadow:0 0 18px rgba(0,200,255,0.12) inset;
+      background:transparent;
+    }
+
+    @keyframes pop{0%{transform:translate(-50%,-50%) scale(0.2);opacity:0} 60%{transform:translate(-50%,-50%) scale(1.15)} 100%{transform:translate(-50%,-50%) scale(1);opacity:1}}
+    @keyframes ripple{0%{transform:scale(0.4);opacity:0.6}100%{transform:scale(2.6);opacity:0}}
+
+    /* small coordinates label */
+    .coord{
+      position:absolute;bottom:12px;left:12px;font-size:13px;background:rgba(0,0,0,0.35);padding:8px 10px;border-radius:10px;z-index:50;
+    }
+
+    /* top-right control */
+    .controls{
+      position:absolute;right:12px;top:12px;z-index:60;display:flex;gap:8px;
+    }
+    .controls button{padding:8px 10px;border-radius:10px;border:0;background:rgba(255,255,255,0.08);color:#fff}
+  </style>
+</head>
+<body>
+  <div class="stage" id="stage" aria-label="Touch stage">
+    <div class="hint" id="hint">
+      <strong style="font-size:18px">Tap anywhere to enter fullscreen & add a point</strong>
+      <div style="opacity:0.9">(first tap will request fullscreen on supported browsers)</div>
+      <button id="enterBtn">Tap to start</button>
+    </div>
+
+    <div class="coord" id="coord">x: - , y: -</div>
+
+    <div class="controls">
+      <button id="clear">Clear</button>
+      <button id="toggleCoords">Hide coords</button>
+    </div>
+  </div>
+
+  <script>
+    // Single-file touch-to-point demo.
+    // Save as index.html and open on your phone. First user tap requests fullscreen (browsers require gesture).
+
+    const stage = document.getElementById('stage');
+    const hint = document.getElementById('hint');
+    const enterBtn = document.getElementById('enterBtn');
+    const coord = document.getElementById('coord');
+    const clearBtn = document.getElementById('clear');
+    const toggleCoordsBtn = document.getElementById('toggleCoords');
+
+    let coordsVisible = true;
+
+    function setCoordText(x,y){
+      coord.textContent = `x: ${Math.round(x)}, y: ${Math.round(y)}`;
+    }
+
+    function createPoint(x,y){
+      const p = document.createElement('div');
+      p.className = 'point';
+      // size variation based on pressure if available (touch.force) — fallback to 28
+      p.style.width = p.style.height = '28px';
+      p.style.left = x + 'px';
+      p.style.top = y + 'px';
+      stage.appendChild(p);
+      // remove after animation finishes
+      setTimeout(()=>{ p.remove(); }, 1200);
+    }
+
+    // Cross-device pointer handler (works with mouse, touch, stylus)
+    function pointerHandler(evt){
+      // For touch events, use first touch
+      let clientX, clientY;
+      if(evt.type.startsWith('touch')){
+        const t = evt.changedTouches[0];
+        clientX = t.clientX; clientY = t.clientY;
+      } else {
+        clientX = evt.clientX; clientY = evt.clientY;
+      }
+
+      // coords relative to viewport (stage is full-screen sized)
+      setCoordText(clientX, clientY);
+      createPoint(clientX, clientY);
+
+      // hide the hint after first real interaction
+      if(hint && !hint.classList.contains('hidden')){
+        hint.classList.add('hidden');
+        hint.style.display = 'none';
+      }
+
+      // If not fullscreen yet, try to request it (must be from user gesture)
+      requestFullscreenIfNeeded();
+    }
+
+    function requestFullscreenIfNeeded(){
+      const elem = document.documentElement;
+      if(document.fullscreenElement || document.webkitFullscreenElement) return;
+      const request = elem.requestFullscreen || elem.webkitRequestFullscreen || elem.msRequestFullscreen;
+      if(request){
+        try{ request.call(elem); }catch(e){ /* some browsers prevent automatic fullscreen even on gesture */ }
+      }
+    }
+
+    // Attach listeners — touchstart and pointerdown provide best coverage on mobile.
+    stage.addEventListener('touchstart', function(e){ pointerHandler(e); }, {passive:true});
+    stage.addEventListener('pointerdown', function(e){ pointerHandler(e); });
+    stage.addEventListener('mousedown', function(e){ pointerHandler(e); });
+
+    // Button to explicitly trigger fullscreen (helpful on some browsers)
+    enterBtn.addEventListener('click', function(e){
+      requestFullscreenIfNeeded();
+      // create a point where button is (center) — optional
+      // remove hint now
+      hint.style.display = 'none';
+    });
+
+    // Clear all points
+    clearBtn.addEventListener('click', function(){
+      const pts = document.querySelectorAll('.point');
+      pts.forEach(p=>p.remove());
+    });
+
+    // Toggle coords visibility
+    toggleCoordsBtn.addEventListener('click', function(){
+      coordsVisible = !coordsVisible;
+      coord.style.display = coordsVisible ? 'block' : 'none';
+      toggleCoordsBtn.textContent = coordsVisible ? 'Hide coords' : 'Show coords';
+    });
+
+    // Prevent long-press context menu on mobile
+    window.addEventListener('contextmenu', (e)=>e.preventDefault());
+
+    // Accessibility: if keyboard used, allow space/enter to create a point in center
+    window.addEventListener('keydown', (e)=>{
+      if(e.key === ' ' || e.key === 'Enter'){
+        const cx = window.innerWidth/2, cy = window.innerHeight/2;
+        createPoint(cx,cy);
+        setCoordText(cx,cy);
+      }
+    });
+
+    // On orientation change or resize, update stage size (CSS using vw/vh handles it)
+
+  </script>
+</body>
+</html>
